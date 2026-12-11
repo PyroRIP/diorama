@@ -9,6 +9,7 @@ import dev.diorama.data.Copycats;
 import dev.diorama.light.Lights;
 import dev.diorama.render.MapLevel;
 import dev.diorama.render.SavedChunkImport;
+import dev.diorama.share.ClientAreas;
 import dev.diorama.share.ShareClient;
 import dev.diorama.waypoint.Portals;
 import dev.diorama.waypoint.WaypointStore;
@@ -424,6 +425,10 @@ public final class MapSession {
 	 * {x0, y0, z0, x1, y1, z1, visibleFromSky}; null means the whole chunk is new.
 	 */
 	private void schedule(int chunkX, int chunkZ, long delayMs, int @Nullable [] box) {
+		Entity viewer = viewer();
+		if (viewer != null && ClientAreas.outsideFromInside(this.level.dimension().identifier().toString(), viewer.getX(), viewer.getZ(), chunkX, chunkZ)) {
+			return;
+		}
 		long key = ChunkSnapshot.key(chunkX, chunkZ);
 		long due = System.currentTimeMillis() + delayMs;
 		Pending p = this.pending.get(key);

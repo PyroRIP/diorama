@@ -27,7 +27,9 @@ public final class Waypoint {
 		/** A lit portal the map found ({@link Portals}). */
 		END_PORTAL,
 		/** A lit portal the map found ({@link Portals}). */
-		END_GATEWAY;
+		END_GATEWAY,
+		/** Put on the map by another mod ({@link ExternalWaypoints}). Never saved, and that mod owns it. */
+		EXTERNAL;
 
 		public boolean isPortal() {
 			return this == NETHER_PORTAL || this == END_PORTAL || this == END_GATEWAY;
@@ -90,7 +92,7 @@ public final class Waypoint {
 
 	/** Whether the player can edit or delete it here: everything but waystones, which Waystones owns. */
 	public boolean editable() {
-		return this.kind != Kind.WAYSTONE;
+		return this.kind != Kind.WAYSTONE && this.kind != Kind.EXTERNAL;
 	}
 
 	/** The saved name of a death pin made at {@code time}. */

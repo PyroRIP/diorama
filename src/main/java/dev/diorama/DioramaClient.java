@@ -34,18 +34,18 @@ public final class DioramaClient {
 	public static final String CATEGORY = "key.category.diorama.map";
 	*///?}
 	public static final KeyMapping OPEN_MAP = new KeyMapping("key.diorama.open_map", InputConstants.KEY_M, CATEGORY);
-	public static final KeyMapping NEW_WAYPOINT = new KeyMapping("key.diorama.new_waypoint", InputConstants.KEY_B, CATEGORY);
+	public static final KeyMapping NEW_WAYPOINT = new KeyMapping("key.diorama.new_waypoint", InputConstants.KEY_P, CATEGORY);
 	public static final KeyMapping WAYPOINT_LIST = new KeyMapping("key.diorama.waypoints", InputConstants.KEY_U, CATEGORY);
 	public static final KeyMapping ZOOM_IN = new KeyMapping("key.diorama.zoom_in", InputConstants.KEY_EQUALS, CATEGORY);
 	public static final KeyMapping ZOOM_OUT = new KeyMapping("key.diorama.zoom_out", InputConstants.KEY_MINUS, CATEGORY);
 	public static final KeyMapping SETTINGS = new KeyMapping("key.diorama.settings", InputConstants.UNKNOWN.getValue(), CATEGORY);
 	public static final KeyMapping TOGGLE_MINIMAP = new KeyMapping("key.diorama.toggle_minimap", InputConstants.UNKNOWN.getValue(), CATEGORY);
-	/** Held, the minimap shows at its enlarged size. Unbound to start with: zoom mods and others claim the free letters. */
-	public static final KeyMapping ENLARGE_MINIMAP = new KeyMapping("key.diorama.enlarge_minimap", InputConstants.UNKNOWN.getValue(), CATEGORY);
+	/** Held, the minimap shows at its enlarged size. */
+	public static final KeyMapping ENLARGE_MINIMAP = new KeyMapping("key.diorama.enlarge_minimap", InputConstants.KEY_Z, CATEGORY);
 	/** Works on the map, as its dimension button does; unbound, like Xaero's World Map's. */
 	public static final KeyMapping TOGGLE_DIMENSION = new KeyMapping("key.diorama.toggle_dimension", InputConstants.UNKNOWN.getValue(), CATEGORY);
 	/** Every key binding, for the loader to register. */
-	public static final List<KeyMapping> KEY_MAPPINGS = List.of(OPEN_MAP, NEW_WAYPOINT, WAYPOINT_LIST, ZOOM_IN, ZOOM_OUT, SETTINGS, TOGGLE_MINIMAP, ENLARGE_MINIMAP, TOGGLE_DIMENSION);
+	public static final List<KeyMapping> KEY_MAPPINGS = List.of(OPEN_MAP, NEW_WAYPOINT, WAYPOINT_LIST, ZOOM_IN, ZOOM_OUT, TOGGLE_MINIMAP, ENLARGE_MINIMAP);
 
 	private DioramaClient() {
 	}
@@ -88,7 +88,7 @@ public final class DioramaClient {
 		}
 		while (NEW_WAYPOINT.consumeClick()) {
 			Waypoint waypoint = Waypoints.atPlayer();
-			if (mc.gui.screen() == null && waypoint != null) {
+			if (mc.gui.screen() == null && waypoint != null && ServerRules.waypointsAllowed()) {
 				mc.gui.setScreen(new WaypointEditScreen(null, waypoint, true));
 			}
 		}
@@ -109,7 +109,7 @@ public final class DioramaClient {
 			s.save();
 		}
 		while (WAYPOINT_LIST.consumeClick()) {
-			if (mc.gui.screen() == null && mc.level != null) {
+			if (mc.gui.screen() == null && mc.level != null && ServerRules.waypointsAllowed()) {
 				mc.gui.setScreen(new WaypointListScreen(null));
 			}
 		}

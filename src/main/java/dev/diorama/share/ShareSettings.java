@@ -96,19 +96,20 @@ public record ShareSettings(boolean share, Land land, int kilobytesPerSecond) {
 	/** The settings as the file has them, with what each means. */
 	String text() {
 		return """
-			# Diorama on this server: which part of the map players with Diorama share.
-			# Players without Diorama, and servers without it, are unaffected.
+			# Ajustes de Diorama en este servidor. Solo afectan a los jugadores que tienen Diorama.
 
-			# true: players with Diorama see land other players explored on their map, drawn with
-			# their own resource pack. Only the view from the sky; caves stay what each player found.
+			# Mapa compartido.
+			# true = cada jugador ve en su mapa también el terreno que han explorado los demás
+			#        (solo la superficie; las cuevas siguen siendo lo que ha visto cada uno).
+			# false = cada jugador solo ve lo que ha explorado él.
 			share-map=%s
 
-			# Which land is shared:
-			#   visited   - chunks players have spent time near (default)
-			#   generated - every finished chunk in the world, for worlds pre-generated with Chunky and the like
+			# Qué terreno se comparte (si share-map=true):
+			# visited = solo los chunks por los que ha pasado algún jugador.
+			# generated = todos los chunks ya generados del mundo (útil si se pregeneró con Chunky).
 			share-land=%s
 
-			# The most this server sends each player for the shared map, in kilobytes a second.
+			# Velocidad máxima a la que el servidor manda el mapa compartido a cada jugador, en KB por segundo.
 			share-kilobytes-per-second=%d
 			""".formatted(this.share, this.land.key(), this.kilobytesPerSecond);
 	}

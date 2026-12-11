@@ -1,12 +1,15 @@
 package dev.diorama.fabric;
 
+import dev.diorama.share.AreaCommand;
 import dev.diorama.share.ShareProtocol;
 import dev.diorama.share.ShareServer;
+import dev.diorama.share.WaypointChat;
 import dev.diorama.web.WebMap;
 import dev.diorama.web.WebMapCommand;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
+import net.fabricmc.fabric.api.message.v1.ServerMessageEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.fabricmc.loader.api.FabricLoader;
@@ -32,8 +35,12 @@ public final class DioramaFabricCommon implements ModInitializer {
 			WebMap.started(server, FabricLoader.getInstance().getConfigDir(), FabricLoader.getInstance().getGameDir().resolve("mods"));
 		});
 		ServerLifecycleEvents.SERVER_STOPPING.register(server -> WebMap.stopped());
+		ServerMessageEvents.ALLOW_CHAT_MESSAGE.register((message, sender, params) -> WaypointChat.allow(message, sender));
 		ServerLifecycleEvents.SERVER_STOPPED.register(ShareServer::stopped);
-		CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) -> WebMapCommand.register(dispatcher));
+		CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) -> {
+			WebMapCommand.register(dispatcher);
+			AreaCommand.register(dispatcher);
+		});
 		//? if >=1.21 {
 		PayloadTypeRegistry.clientboundPlay().register(ShareProtocol.TYPE, ShareProtocol.CODEC);
 		PayloadTypeRegistry.serverboundPlay().register(ShareProtocol.TYPE, ShareProtocol.CODEC);

@@ -81,7 +81,7 @@ public final class SettingsScreen extends Screen {
 		minimap.toggle("compass", () -> s.compass, v -> s.compass = v);
 		minimap.toggle("coordinates", () -> s.coordinates, v -> s.coordinates = v);
 		minimap.toggle("biome", () -> s.biome, v -> s.biome = v);
-		minimap.toggle("auto_caves", () -> s.autoCaves, v -> s.autoCaves = v);
+		minimap.toggle("auto_caves", () -> s.autoCaves, v -> s.autoCaves = v, ServerRules.caveMapsLocked() ? false : null);
 		minimap.toggle("prefer_surface", () -> s.preferSurface, v -> s.preferSurface = v);
 		minimap.toggle("legible_caves", () -> s.legibleCaves, v -> s.legibleCaves = v);
 		Settings.Corner[] corners = Settings.Corner.values();
@@ -111,8 +111,8 @@ public final class SettingsScreen extends Screen {
 		minimap.lastTwoSideBySide();
 
 		SettingsTab radar = new SettingsTab("diorama.settings.radar");
-		radar.toggle("radar_minimap", () -> s.radarOnMinimap, v -> s.radarOnMinimap = v);
-		radar.toggle("radar_map", () -> s.radarOnMap, v -> s.radarOnMap = v);
+		radar.toggle("radar_minimap", () -> s.radarOnMinimap, v -> s.radarOnMinimap = v, ServerRules.radarAllowed() ? null : false);
+		radar.toggle("radar_map", () -> s.radarOnMap, v -> s.radarOnMap = v, ServerRules.radarAllowed() ? null : false);
 		radar.toggle("players", () -> s.radarPlayers, v -> s.radarPlayers = v);
 		radar.toggle("hostile", () -> s.radarHostile, v -> s.radarHostile = v);
 		radar.toggle("neutral", () -> s.radarNeutral, v -> s.radarNeutral = v);
@@ -168,7 +168,7 @@ public final class SettingsScreen extends Screen {
 		look.toggle("outlines", () -> s.outlines, v -> s.outlines = v);
 		look.choice("day_night", Settings.DayNight.values(), () -> s.dayNight, v -> s.dayNight = v);
 		look.toggle("rounded_fog", () -> s.roundedFog, v -> s.roundedFog = v);
-		look.toggle("fog_of_war", () -> s.alwaysFogOfWar, v -> s.alwaysFogOfWar = v);
+		look.toggle("fog_of_war", () -> s.alwaysFogOfWar, v -> s.alwaysFogOfWar = v, ServerRules.fogOfWarForced(false) ? true : null);
 		look.toggle("saved_chunks", () -> s.mapSavedChunks, v -> s.mapSavedChunks = v);
 		Settings.Quality[] qualities = Settings.Quality.values();
 		look.cycle("quality", () -> s.quality.ordinal(), qualities.length, i -> s.quality = qualities[i],
@@ -254,10 +254,16 @@ public final class SettingsScreen extends Screen {
 		}
 
 		void toggle(String key, BooleanSupplier get, Consumer<Boolean> set) {
+			this.toggle(key, get, set, null);
+		}
+
+		/** A checkbox the server may lock: {@code locked} is the value it shows and can't be changed, or null. */
+		void toggle(String key, BooleanSupplier get, Consumer<Boolean> set, @Nullable Boolean locked) {
 			int column = (CONTENT - COLUMN_GAP) / 2;
+			boolean shown = locked != null ? locked : get.getAsBoolean();
 			//? if >=1.21 {
 			Checkbox checkbox = Checkbox.builder(Component.translatable("diorama.settings." + key), SettingsScreen.this.font)
-				.selected(get.getAsBoolean())
+				.selected(shown)
 				.maxWidth(column)
 				.onValueChange((box, value) -> {
 					set.accept(value);
@@ -268,7 +274,7 @@ public final class SettingsScreen extends Screen {
 			/*// 1.20.1's checkbox has no builder and tells no one it changed. It's a 20 pixel box with
 			// the label 4 pixels right of it, as wide as both, and no wider than the column.
 			Component label = Component.translatable("diorama.settings." + key);
-			Checkbox checkbox = new Checkbox(0, 0, Math.min(24 + SettingsScreen.this.font.width(label), column), 20, label, get.getAsBoolean()) {
+			Checkbox checkbox = new Checkbox(0, 0, Math.min(24 + SettingsScreen.this.font.width(label), column), 20, label, shown) {
 				@Override
 				public void onPress() {
 					super.onPress();
@@ -279,6 +285,7 @@ public final class SettingsScreen extends Screen {
 			*///?}
 			// Not through the builder: from 26.2 it keeps a tooltip only for a label too long to show.
 			checkbox.setTooltip(tooltip(key));
+			checkbox.active = locked == null;
 			this.checkboxes.add(checkbox);
 		}
 

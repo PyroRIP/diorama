@@ -3,6 +3,9 @@ package dev.diorama;
 import dev.diorama.bake.BlockLooks;
 import dev.diorama.bake.MapPick;
 import dev.diorama.drawing.DrawMode;
+import dev.diorama.drawing.Drawing;
+import dev.diorama.share.ClientAreas;
+import dev.diorama.share.ShareProtocol;
 import dev.diorama.drawing.DrawingStore;
 import dev.diorama.bake.Overlays;
 import dev.diorama.bake.TileKey;
@@ -22,6 +25,9 @@ import dev.diorama.waypoint.WaypointStore;
 import dev.diorama.waypoint.Waypoints;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
+import java.io.ByteArrayOutputStream;
+import java.io.DataOutputStream;
+import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -29,6 +35,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.Button;
@@ -84,8 +91,8 @@ public final class MapScreen extends Screen {
 	/** Height of the top bar, which holds the tabs and buttons. */
 	private static final int BAR = 16;
 	private static final int BOTTOM_BAR = 14;
-	private static final Component HELP = Component.translatable("diorama.map.help");
-	private static final String STATUS_GAP = "   ·   ";
+	/** The space between the map's buttons, and around their row. */
+	private static final int CONTROL_GAP = 4;
 	/** One press of a zoom button: two notches of the mouse wheel. */
 	private static final int ZOOM_BUTTON_STEPS = 2;
 	private static final Identifier TAB = Identifier.withDefaultNamespace("widget/tab");
@@ -105,6 +112,14 @@ public final class MapScreen extends Screen {
 	private int layer;
 	/** Set once the player picks a layer with the map open: auto caves stops following them then. */
 	private boolean layerPicked;
+	/** Opened by {@code /diorama-area draw}: closed areas go to the server as revealed areas. */
+	private boolean areaEditor;
+	/** Opened by {@code /diorama-area show}: the revealed area to show, by its number from 0, or -1. */
+	private int previewArea = -1;
+	/** Whether the view still has to move to {@link #previewArea}, once the screen has its size. */
+	private boolean previewPending = true;
+	private static final int AREA_SHOWN = 0xFFFF4050;
+	private static final int AREA_OTHER = 0xFFB0B0B0;
 	/**
 	 * When following the player moved them onto a layer whose tiles aren't there yet, since when
 	 * the old one has stayed on screen; -1 when not waiting. See {@link #followLayer}.
@@ -170,6 +185,93 @@ public final class MapScreen extends Screen {
 		this.refreshShared();
 	}
 
+	/** Opens the map to draw revealed areas, as {@code /diorama-area draw} asks. */
+	public static void openAreaEditor() {
+		Minecraft mc = Minecraft.getInstance();
+		if (mc.level == null) {
+			return;
+		}
+		MapScreen screen = new MapScreen();
+		screen.areaEditor = true;
+		mc.gui.setScreen(screen);
+	}
+
+	/** Opens the map on a revealed area of the player's dimension, its outline shown, as {@code /diorama-area show} asks. */
+	public static void openAreaPreview(int index) {
+		Minecraft mc = Minecraft.getInstance();
+		if (mc.level == null || index >= ClientAreas.in(mc.level.dimension().identifier().toString()).size()) {
+			return;
+		}
+		MapScreen screen = new MapScreen();
+		screen.previewArea = index;
+		mc.gui.setScreen(screen);
+	}
+
+	/** The revealed areas of the dimension shown, as drawings in map space, for the editor and the preview. */
+	private List<Drawing> areaDrawings() {
+		Entity viewer = MapSession.viewer();
+		if (viewer == null || (!this.areaEditor && this.previewArea < 0)) {
+			return List.of();
+		}
+		List<Drawing> out = new ArrayList<>();
+		List<int[]> shapes = ClientAreas.in(this.dimension());
+		for (int i = 0; i < shapes.size(); i++) {
+			int[] shape = shapes.get(i);
+			double[] points = new double[shape.length];
+			for (int p = 0; p + 1 < shape.length; p += 2) {
+				points[p] = Projection.u(shape[p], shape[p + 1]);
+				points[p + 1] = Projection.v(shape[p], viewer.getY(), shape[p + 1]);
+			}
+			Drawing drawing = new Drawing(Drawing.Kind.AREA, this.dimension(), i == this.previewArea ? AREA_SHOWN : AREA_OTHER, points, "");
+			drawing.turns = Projection.facing().turns;
+			out.add(drawing);
+		}
+		return out;
+	}
+
+	/** Puts the view on the previewed area, zoomed to fit it. */
+	private void lookAtPreview() {
+		List<Drawing> areas = this.areaDrawings();
+		if (this.previewArea >= areas.size()) {
+			return;
+		}
+		double[] points = areas.get(this.previewArea).points;
+		double minU = Double.MAX_VALUE, maxU = -Double.MAX_VALUE, minV = Double.MAX_VALUE, maxV = -Double.MAX_VALUE;
+		for (int p = 0; p + 1 < points.length; p += 2) {
+			minU = Math.min(minU, points[p]);
+			maxU = Math.max(maxU, points[p]);
+			minV = Math.min(minV, points[p + 1]);
+			maxV = Math.max(maxV, points[p + 1]);
+		}
+		double fit = Math.min(this.width / Math.max(1, maxU - minU), this.height / Math.max(1, maxV - minV)) * 0.8;
+		this.lookAt((minU + maxU) / 2, (minV + maxV) / 2, Math.max(this.minZoom(TileKey.SURFACE), Math.min(MAX_ZOOM, fit)), TileKey.SURFACE);
+	}
+
+	/** Sends a closed area to the server, its corners turned from map space to blocks on the ground the player stands at. */
+	private void sendArea(double[] points) {
+		Entity viewer = MapSession.viewer();
+		if (viewer == null) {
+			return;
+		}
+		Facing facing = Projection.facing();
+		double y = viewer.getY();
+		try {
+			ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+			DataOutputStream out = new DataOutputStream(bytes);
+			out.writeByte(ShareProtocol.AREA_ADD);
+			out.writeUTF(this.dimension());
+			out.writeShort(points.length);
+			for (int i = 0; i + 1 < points.length; i += 2) {
+				double z = Projection.zAt(points[i + 1], y);
+				out.writeInt((int) Math.floor(facing.worldX(points[i], z)));
+				out.writeInt((int) Math.floor(facing.worldZ(points[i], z)));
+			}
+			ShareProtocol.sendToServer(bytes.toByteArray());
+		} catch (IOException e) {
+			Diorama.LOGGER.warn("Couldn't send a revealed area", e);
+		}
+	}
+
 	/** Every so long while the map is open, as the server saves every few minutes. */
 	private static final int REFRESH_TICKS = 20 * 60;
 	private int refreshIn = REFRESH_TICKS;
@@ -189,7 +291,7 @@ public final class MapScreen extends Screen {
 	private int layerOnOpening() {
 		MapSession session = MapSession.get();
 		Entity viewer = MapSession.viewer();
-		return session != null && viewer != null && Settings.get().autoCaves ? session.autoLayer(viewer) : TileKey.SURFACE;
+		return session != null && viewer != null && Settings.get().autoCaves && ServerRules.cavesAllowed() ? session.autoLayer(viewer) : TileKey.SURFACE;
 	}
 
 	@Override
@@ -213,21 +315,13 @@ public final class MapScreen extends Screen {
 			}
 			this.minecraft.gui.setScreen(maps);
 		}).size(64, BAR).build());
-		this.mapsButton.visible = settings.mapMapsButton;
+		this.mapsButton.visible = false;
 		this.mapsButton.active = Maps.get() != null;
-		this.waypointsButton = this.addRenderableWidget(Button.builder(Component.translatable("diorama.map.waypoints"), b -> this.openWaypoints()).size(64, BAR).build());
-		this.waypointsButton.visible = settings.mapWaypointsButton;
+		this.waypointsButton = this.addRenderableWidget(Button.builder(Component.translatable("diorama.map.waypoints"), b -> this.openWaypoints()).size(64, 20).build());
+		this.waypointsButton.visible = ServerRules.waypointsAllowed() && ServerRules.mapButtonsAllowed();
 		this.settingsButton = this.addRenderableWidget(Button.builder(Component.translatable("diorama.settings.button"), b ->
 			this.minecraft.gui.setScreen(new SettingsScreen(this))).size(64, BAR).build());
-		this.settingsButton.visible = settings.mapSettingsButton;
-		int right = this.width;
-		for (Button button : List.of(this.settingsButton, this.waypointsButton, this.mapsButton)) {
-			if (button.visible) {
-				right -= button.getWidth();
-				button.setPosition(right, 0);
-				right -= 2;
-			}
-		}
+		this.settingsButton.visible = false;
 		this.export = this.addRenderableWidget(Button.builder(Component.empty(), b -> {
 			this.menu = null;
 			this.minecraft.gui.setScreen(new ExportScreen(this, this.centerU, this.centerV, this.zoom, this.width, this.height));
@@ -256,6 +350,13 @@ public final class MapScreen extends Screen {
 		}).size(20, 20).createNarration(n -> Component.translatable("diorama.draw.button")).build());
 		this.draw.init(this.font, this::addRenderableWidget, this::setFocused, (x, y) -> this.spotAt(x, y, false).thenApply(MapLevel.Spot::pos),
 			(u, v) -> this.spotAtMap(u, v, false).thenApply(MapLevel.Spot::pos), this::dimension);
+		if (this.areaEditor) {
+			this.draw.startAreas(this::sendArea);
+		}
+		if (this.previewArea >= 0 && this.previewPending) {
+			this.previewPending = false;
+			this.lookAtPreview();
+		}
 		this.placeControls();
 	}
 
@@ -406,23 +507,31 @@ public final class MapScreen extends Screen {
 
 	private void placeControls() {
 		boolean caves = this.layer != TileKey.SURFACE;
-		int x = this.width - (caves ? 56 : 26);
-		int y = this.height - 90;
-		this.drawButton.setPosition(x, y - 26);
+		boolean buttons = ServerRules.mapButtonsAllowed();
 		// Only the sky view is saved, so only it can be exported; not while drawing on it.
 		MapSession session = MapSession.get();
-		this.export.visible = !caves && !this.draw.active() && this.otherDimension == null && session != null && session.map().savedMap() != null;
-		this.export.setPosition(x, y - 48);
-		this.zoomIn.setPosition(x, y);
-		this.zoomOut.setPosition(x, y + 22);
-		this.recenter.setPosition(x, y + 48);
-		this.facingButton.setPosition(x - 22, y + 48);
-		// The draw tools can reach down this far on a short window, and turning moves what's being drawn on.
-		this.facingButton.visible = !this.draw.active();
-		// Nothing to switch to until a second dimension has a map. Not while drawing, where the draw
-		// tools can reach down this far on a short window.
-		this.dimensionButton.visible = this.severalDimensions && Settings.get().mapDimensionButton && !this.draw.active();
-		this.dimensionButton.setPosition(DIMENSION_BUTTON_X, y + 48);
+		this.export.visible = buttons && ServerRules.exportAllowed() && !caves && !this.draw.active() && this.otherDimension == null
+			&& session != null && session.map().savedMap() != null;
+		// Turning moves what's being drawn on.
+		this.facingButton.visible = buttons && !this.draw.active();
+		this.recenter.visible = buttons;
+		this.drawButton.visible = buttons && ServerRules.drawingAllowed();
+		this.zoomIn.visible = buttons;
+		this.zoomOut.visible = buttons;
+		this.waypointsButton.visible = buttons && ServerRules.waypointsAllowed();
+		this.dimensionButton.visible = false;
+		// One row in the bottom-right corner; the map has no bars.
+		int right = this.width - CONTROL_GAP;
+		int y = this.height - CONTROL_GAP - 20;
+		List<Button> row = List.of(this.facingButton, this.recenter, this.export, this.drawButton, this.zoomIn, this.zoomOut, this.waypointsButton);
+		for (int i = row.size() - 1; i >= 0; i--) {
+			Button button = row.get(i);
+			if (button.visible) {
+				right -= button.getWidth();
+				button.setPosition(right, y);
+				right -= CONTROL_GAP;
+			}
+		}
 		this.zoomIn.active = this.zoom < MAX_ZOOM;
 		this.zoomOut.active = this.zoom > this.minZoom();
 		this.sliceUp.visible = caves;
@@ -485,8 +594,13 @@ public final class MapScreen extends Screen {
 			session.crafts().draw(graphics, view, a, 1);
 		}
 		DrawingStore drawings = DrawingStore.get();
+		List<Drawing> areas = this.areaDrawings();
 		if (drawings != null && (this.draw.active() || Settings.get().drawings != Settings.DrawingsShown.OFF)) {
-			this.draw.drawMap(graphics, this.font, view, drawings.in(this.dimension()), mouseX, mouseY, !this.overControls(mouseX, mouseY));
+			List<Drawing> onMap = new ArrayList<>(drawings.in(this.dimension()));
+			onMap.addAll(areas);
+			this.draw.drawMap(graphics, this.font, view, onMap, mouseX, mouseY, !this.overControls(mouseX, mouseY));
+		} else if (!areas.isEmpty()) {
+			this.draw.drawMap(graphics, this.font, view, areas, mouseX, mouseY, false);
 		}
 		boolean caves = this.layer != TileKey.SURFACE;
 		this.placeControls();
@@ -557,15 +671,6 @@ public final class MapScreen extends Screen {
 			}
 		}
 
-		// The bars: tabs and status on top with the buttons, the mouse's ways in at the bottom.
-		graphics.fill(0, 0, this.width, BAR, 0x90000000);
-		this.drawTabs(graphics, mouseX, mouseY);
-		int statusX = this.tabsEnd + 8;
-		graphics.text(this.font, this.statusText(shown, viewer, caves, this.buttonsStart() - 2 - statusX), statusX, 4, 0xFFFFFFFF, false);
-		graphics.fill(0, this.height - BOTTOM_BAR, this.width, this.height, 0x90000000);
-		String help = (this.draw.active() ? this.draw.help() : HELP).getString();
-		graphics.text(this.font, help, 6, this.height - 11, 0xFFC8D0DA, false);
-		this.drawMapName(graphics, 6 + this.font.width(help) + 12);
 		// Widgets (the buttons) draw over the map, then the icons on them.
 		super.extractRenderState(graphics, mouseX, mouseY, a);
 		Markers.player(graphics, this.recenter.getX() + 10, this.recenter.getY() + 10.5F, 180, 5);
@@ -598,77 +703,6 @@ public final class MapScreen extends Screen {
 			pose.popPose();
 			*///?}
 		}
-	}
-
-	/**
-	 * The status line: whether the view is under the Nether's roof, the player's position, the
-	 * chunks mapped, whether baking is running and how far an image export is. It has {@code room}
-	 * pixels before the buttons; what doesn't fit is left out whole, the chunk count first, then
-	 * baking, the roof and the export. On another dimension's map, where the player's position
-	 * doesn't belong, it says where they are instead, and there are no chunks or bakes to count.
-	 */
-	private String statusText(MapLevel shown, Entity viewer, boolean caves, int room) {
-		boolean elsewhere = this.otherDimension != null;
-		String roof = !caves && shown.roofless() ? Component.translatable("diorama.map.under_roof").getString() : null;
-		String position = elsewhere
-			? Component.translatable("diorama.map.you_are_in", Waypoints.dimensionName(viewer.level().dimension().identifier().toString())).getString()
-			: String.format("%d, %d, %d", viewer.getBlockX(), viewer.getBlockY(), viewer.getBlockZ());
-		String chunks = elsewhere ? null : Component.translatable("diorama.map.chunks", shown.chunkCount()).getString();
-		SavedChunkImport job = elsewhere ? null : MapSession.get().savedChunks();
-		boolean redrawing = job != null && shown.memory() != null && job.chunksLeft() > 0;
-		String baking = redrawing ? Component.translatable("diorama.map.redrawing", job.percentDone()).getString()
-			: !elsewhere && shown.bakingCount() > 0 ? Component.translatable("diorama.map.baking").getString() : null;
-		MapExport export = MapExport.running();
-		String saving = export != null ? Component.translatable("diorama.export.saving", Math.round(export.progress() * 100)).getString() : null;
-		List<String> parts = new ArrayList<>();
-		for (String part : new String[] {roof, position, chunks, baking, saving}) {
-			if (part != null) {
-				parts.add(part);
-			}
-		}
-		for (String dropped : new String[] {chunks, baking, roof, saving}) {
-			if (this.font.width(String.join(STATUS_GAP, parts)) <= room) {
-				break;
-			}
-			parts.remove(dropped);
-		}
-		return this.font.plainSubstrByWidth(String.join(STATUS_GAP, parts), Math.max(0, room));
-	}
-
-	/**
-	 * The name of the dimension's map in use, at the right end of the bottom bar, once the dimension
-	 * has more than one. Shortened to fit after the help text, or left out if even a little won't.
-	 */
-	private void drawMapName(GuiGraphicsExtractor graphics, int left) {
-		Maps maps = Maps.get();
-		if (maps == null || this.minecraft.level == null) {
-			return;
-		}
-		String dimension = this.dimension();
-		if (!maps.several(dimension)) {
-			return;
-		}
-		String name = Component.translatable("diorama.map.current_map", maps.name(dimension, maps.active(dimension))).getString();
-		int room = this.width - 6 - left;
-		if (this.font.width(name) > room) {
-			String ellipsis = CommonComponents.ELLIPSIS.getString();
-			if (room < this.font.width(ellipsis) * 4) {
-				return;
-			}
-			name = this.font.plainSubstrByWidth(name, room - this.font.width(ellipsis)) + ellipsis;
-		}
-		graphics.text(this.font, name, this.width - 6 - this.font.width(name), this.height - 11, 0xFFFFFFFF, false);
-	}
-
-	/** Where the buttons at the top right start: the status line has to end before them. */
-	private int buttonsStart() {
-		int start = this.width;
-		for (Button button : List.of(this.mapsButton, this.waypointsButton, this.settingsButton)) {
-			if (button.visible) {
-				start = Math.min(start, button.getX());
-			}
-		}
-		return start;
 	}
 
 	// Mouse and key events came as separate numbers before 1.21.9. Each override hands them to a
@@ -838,7 +872,7 @@ public final class MapScreen extends Screen {
 		}
 		if (button == InputConstants.MOUSE_BUTTON_LEFT) {
 			WaypointOverlay.Pin pin = WaypointOverlay.under(this.pins, x, y);
-			if (pin != null && pin.waypoint().editable()) {
+			if (pin != null && pin.waypoint().editable() && ServerRules.waypointsAllowed()) {
 				this.minecraft.gui.setScreen(new WaypointEditScreen(this, pin.waypoint(), false));
 			} else if (pin != null) {
 				// A waystone can't be edited here: its menu instead.
@@ -855,6 +889,9 @@ public final class MapScreen extends Screen {
 
 	/** Opens the menu for what's under a screen point: a waypoint's, or the spot's. */
 	private void openMenu(double screenX, double screenY) {
+		if (!ServerRules.mapMenuAllowed()) {
+			return;
+		}
 		WaypointOverlay.Pin pin = WaypointOverlay.under(this.pins, screenX, screenY);
 		if (pin != null) {
 			this.menu = new MapMenu(this.waypointItems(pin.waypoint()), this.font, screenX, screenY, this.width, this.height);
@@ -1187,6 +1224,9 @@ public final class MapScreen extends Screen {
 
 	/** The waypoint list, on the folder of the dimension shown. */
 	private void openWaypoints() {
+		if (!ServerRules.waypointsAllowed()) {
+			return;
+		}
 		WaypointListScreen list = new WaypointListScreen(this);
 		if (this.otherDimension != null) {
 			list.showDimension(this.otherDimension);
@@ -1231,8 +1271,8 @@ public final class MapScreen extends Screen {
 	 * zoom buttons: pins inside the view stay where they are.
 	 */
 	private List<WaypointOverlay.Pin> layoutPins(MapViewport.View view, List<Waypoint> waypoints) {
-		int top = BAR + 1;
-		int bottom = this.height - BOTTOM_BAR - 1;
+		int top = 1;
+		int bottom = this.height - 1;
 		int right = this.width - (this.layer != TileKey.SURFACE ? 60 : 0);
 		// The same map under a smaller view: points land where they do in the full one.
 		MapViewport.View clear = new MapViewport.View(0, top, right, bottom - top,
@@ -1420,9 +1460,6 @@ public final class MapScreen extends Screen {
 
 	/** Whether a point is on the bars or a control, where the map's own tooltips don't show. */
 	private boolean overControls(double x, double y) {
-		if (y < BAR || y >= this.height - BOTTOM_BAR) {
-			return true;
-		}
 		return this.onButton(x, y) || this.layer != TileKey.SURFACE && this.gauge.contains(x, y) || this.draw.onControls(x, y);
 	}
 
@@ -1706,6 +1743,11 @@ public final class MapScreen extends Screen {
 	 * so climbing past a slice edge doesn't swap a map for fog.
 	 */
 	private void followLayer(MapSession session, Entity viewer) {
+		if (!ServerRules.cavesAllowed()) {
+			this.layer = TileKey.SURFACE;
+			this.followHoldStart = -1;
+			return;
+		}
 		if (this.layerPicked || this.otherDimension != null || !Settings.get().autoCaves) {
 			this.followHoldStart = -1;
 			return;

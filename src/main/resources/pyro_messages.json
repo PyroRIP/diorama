@@ -1,0 +1,5 @@
+{
+  "message.diorama.waypoint_shared": "%s compartió el punto %s en %s, %s, %s %s",
+  "message.diorama.waypoint_add": "[Añadir]",
+  "message.diorama.waypoint_add_hover": "Añadir %s a tus waypoints"
+}

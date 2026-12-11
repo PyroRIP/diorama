@@ -1,6 +1,7 @@
 package dev.diorama.share;
 
 import dev.diorama.Diorama;
+import dev.diorama.data.ChunkTags;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
@@ -22,6 +23,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.zip.DeflaterOutputStream;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -57,6 +59,10 @@ public final class ShareServer {
 
 	private final MinecraftServer server;
 	private final ShareSettings settings;
+	private final ServerLocks locks;
+	private final RevealedAreas areas;
+	/** Players whose Diorama listens, to tell when the areas change. */
+	private final Map<UUID, ServerPlayer> listeners = new ConcurrentHashMap<>();
 	private final Map<UUID, Session> sessions = new ConcurrentHashMap<>();
 	/** The share worker's own from here on. */
 	private final Map<ServerLevel, RegionTables> tables = new HashMap<>();
@@ -67,9 +73,11 @@ public final class ShareServer {
 	private final Object wake = new Object();
 	private volatile boolean stopped;
 
-	private ShareServer(MinecraftServer server, ShareSettings settings) {
+	private ShareServer(MinecraftServer server, ShareSettings settings, ServerLocks locks, RevealedAreas areas) {
 		this.server = server;
+		this.areas = areas;
 		this.settings = settings;
+		this.locks = locks;
 		this.worker = new Thread(this::work, "diorama-share");
 		this.worker.setDaemon(true);
 		this.worker.setPriority(Thread.NORM_PRIORITY - 1);
@@ -81,11 +89,14 @@ public final class ShareServer {
 			return;
 		}
 		ShareSettings settings = ShareSettings.load(configFolder);
-		ShareServer share = new ShareServer(server, settings);
-		running = share;
-		if (settings.share()) {
-			share.worker.start();
+		ServerLocks locks = ServerLocks.load(configFolder);
+		if (locks.any()) {
+			Diorama.LOGGER.info("Diorama on the server: locking map settings for players with Diorama: {}", locks);
 		}
+		ShareServer share = new ShareServer(server, settings, locks, RevealedAreas.load(configFolder));
+		running = share;
+		// Revealed areas are shared even when the rest of the map isn't, so the worker always runs.
+		share.worker.start();
 		Diorama.LOGGER.info("Diorama on the server: {} ({} land, up to {} KB/s a player)",
 			settings.share() ? "sharing the map with players who have Diorama" : "not sharing the map",
 			settings.land().key(), settings.kilobytesPerSecond());
@@ -110,17 +121,119 @@ public final class ShareServer {
 			return;
 		}
 		ShareProtocol.send(player, share.settings.encode());
+		if (share.locks.any()) {
+			ShareProtocol.send(player, share.locks.encode());
+		}
+		share.listeners.put(player.getUUID(), player);
+		ShareProtocol.send(player, Areas.encode(share.areas.all()));
+	}
+
+	/** Whether a player may change the revealed areas: an operator, as for {@code /diorama-area}. */
+	static boolean mayEditAreas(ServerPlayer player) {
+		//? if >=1.21.11 {
+		return net.minecraft.commands.Commands.hasPermission(net.minecraft.commands.Commands.LEVEL_GAMEMASTERS).test(player.createCommandSourceStack());
+		//?} else {
+		/*return player.createCommandSourceStack().hasPermission(2);
+		*///?}
+	}
+
+	/** An area an operator drew on the map, after {@code /diorama-area draw}. */
+	private void areaFrom(ServerPlayer player, String dimension, DataInputStream in) throws IOException {
+		if (!mayEditAreas(player)) {
+			return;
+		}
+		int count = in.readUnsignedShort();
+		if (count < 6 || count % 2 != 0 || count > 2048) {
+			return;
+		}
+		int[] shape = new int[count];
+		for (int i = 0; i < count; i++) {
+			shape[i] = in.readInt();
+		}
+		this.areas.add(dimension, shape);
+		this.areasChanged();
+		player.sendSystemMessage(Component.literal(
+			"Zona descubierta añadida en " + dimension + " (" + this.areas.in(dimension).size() + " en total)."));
+	}
+
+	/** Tells every player with Diorama the areas again. */
+	private void areasChanged() {
+		byte[] message = Areas.encode(this.areas.all());
+		this.listeners.values().removeIf(ServerPlayer::hasDisconnected);
+		for (ServerPlayer player : this.listeners.values()) {
+			ShareProtocol.send(player, message);
+		}
+	}
+
+	/** The running share, for {@code /diorama-area}; null off a dedicated server. */
+	static @Nullable ShareServer running() {
+		return running;
+	}
+
+	List<int[]> areasIn(String dimension) {
+		return this.areas.in(dimension);
+	}
+
+	boolean removeArea(String dimension, int index) {
+		boolean removed = this.areas.remove(dimension, index);
+		if (removed) {
+			this.areasChanged();
+		}
+		return removed;
+	}
+
+	void clearAreas(String dimension) {
+		this.areas.clear(dimension);
+		this.areasChanged();
+	}
+
+	/**
+	 * Whether a saved chunk goes out. In a dimension with revealed areas, every finished chunk in
+	 * them and none outside; elsewhere, what the share settings allow.
+	 */
+	private boolean shares(String dimension, int chunkX, int chunkZ, boolean finished, boolean visited) {
+		List<int[]> shapes = this.areas.in(dimension);
+		if (!shapes.isEmpty()) {
+			return finished && Areas.chunkInside(shapes, chunkX, chunkZ);
+		}
+		return this.settings.share() && finished && (this.settings.land() == ShareSettings.Land.GENERATED || visited);
+	}
+
+	/** A region's table's save times for the chunks that go out, 0 for the rest. */
+	private int[] sharedIn(String dimension, int regionX, int regionZ, RegionTables.Table table) {
+		int[] shared = new int[1024];
+		for (int i = 0; i < 1024; i++) {
+			int chunkX = (regionX << 5) | (i & 31);
+			int chunkZ = (regionZ << 5) | (i >> 5);
+			shared[i] = table.saved[i] != 0 && this.shares(dimension, chunkX, chunkZ, table.finished[i], table.visited[i]) ? table.saved[i] : 0;
+		}
+		return shared;
+	}
+
+	/** {@link #shares} by a chunk's saved tag, as it's sent. */
+	private boolean allowed(String dimension, int chunkX, int chunkZ, CompoundTag tag, boolean generated) {
+		if (this.areas.any(dimension)) {
+			return ChunkTags.finished(tag) && Areas.chunkInside(this.areas.in(dimension), chunkX, chunkZ);
+		}
+		return this.settings.share() && RegionTables.allowed(tag, generated);
 	}
 
 	/** A message from a player's Diorama. Server thread. */
 	public static void receive(ServerPlayer player, byte[] data) {
 		ShareServer share = running;
-		if (share == null || !share.settings.share() || data.length == 0 || player.level().getServer() != share.server) {
+		if (share == null || data.length == 0 || player.level().getServer() != share.server) {
 			return;
 		}
 		try (DataInputStream in = new DataInputStream(new ByteArrayInputStream(data))) {
 			int kind = in.readUnsignedByte();
 			String dimension = in.readUTF();
+			if (kind == ShareProtocol.AREA_ADD) {
+				share.areaFrom(player, dimension, in);
+				return;
+			}
+			if (!share.settings.share() && !share.areas.any(dimension)) {
+				return;
+			}
 			Session session = share.sessions.computeIfAbsent(player.getUUID(), id -> new Session(player, share.settings.kilobytesPerSecond()));
 			session.player = player;
 			switch (kind) {
@@ -427,8 +540,9 @@ public final class ShareServer {
 		int regionX = (int) (region >> 32);
 		int regionZ = (int) region;
 		RegionTables.Table table = this.tables(level).table(regionX, regionZ, generated, true);
-		// The table's stamp: any chunk saved again, or scanned again after a failure, changes it.
-		int stamp = java.util.Arrays.hashCode(table.saved);
+		int[] shared = this.sharedIn(dimension, regionX, regionZ, table);
+		// The table's stamp: any chunk saved again, scanned again after a failure, or an area changed, changes it.
+		int stamp = 31 * java.util.Arrays.hashCode(table.saved) + java.util.Arrays.hashCode(shared);
 		stamp = stamp == 0 ? 1 : stamp;
 		if (known != 0 && stamp == known) {
 			// Nothing in it saved since the client's table. One it has no table of yet always gets one:
@@ -447,8 +561,8 @@ public final class ShareServer {
 				DeflaterOutputStream deflated = new DeflaterOutputStream(out, deflater);
 				DataOutputStream packed = new DataOutputStream(deflated);
 				for (int i = 0; i < 1024; i++) {
-					packed.writeInt(table.shared[i]);
-					if (table.shared[i] != 0) {
+					packed.writeInt(shared[i]);
+					if (shared[i] != 0) {
 						packed.writeShort(table.top[i]);
 						packed.writeShort(table.floor[i]);
 					}
@@ -480,7 +594,9 @@ public final class ShareServer {
 		for (long chunk : chunks) {
 			int chunkX = (int) (chunk >> 32);
 			int chunkZ = (int) (long) chunk;
-			times.put(chunk, tables.table(chunkX >> 5, chunkZ >> 5, generated).shared[((chunkZ & 31) << 5) | (chunkX & 31)]);
+			RegionTables.Table table = tables.table(chunkX >> 5, chunkZ >> 5, generated);
+			int index = ((chunkZ & 31) << 5) | (chunkX & 31);
+			times.put(chunk, table.saved[index] != 0 && this.shares(dimension, chunkX, chunkZ, table.finished[index], table.visited[index]) ? table.saved[index] : 0);
 		}
 		List<Long> wanted = times.entrySet().stream().filter(e -> e.getValue() != 0).map(Map.Entry::getKey).toList();
 		Map<Long, CompoundTag> tags = this.tags(level, tables, wanted);
@@ -497,7 +613,7 @@ public final class ShareServer {
 					// Shared, but it couldn't be read just now: no answer, so the client asks again.
 					continue;
 				}
-				byte[] body = tag != null && RegionTables.allowed(tag, generated) ? this.packer(level, tables).pack(chunkX, chunkZ, tag) : null;
+				byte[] body = tag != null && this.allowed(dimension, chunkX, chunkZ, tag, generated) ? this.packer(level, tables).pack(chunkX, chunkZ, tag) : null;
 				if (body != null && body.length > ShareProtocol.MAX_CHUNK_BYTES) {
 					body = null;
 				}

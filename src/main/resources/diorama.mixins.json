@@ -18,7 +18,8 @@
 		"GameRendererMixin",
 		"LevelChunkMixin",
 		"RealmsServerMixin",
-		"SpriteContentsMixin"
+		"SpriteContentsMixin",
+		"WidgetSpritesMixin"
 	],
 	"injectors": {
 		"defaultRequire": 1

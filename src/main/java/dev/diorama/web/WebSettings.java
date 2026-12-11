@@ -76,19 +76,20 @@ public record WebSettings(boolean enabled, int port, String address, @Nullable P
 	/** Each of the web map's settings: its key, what it means, its default. */
 	private static final String[][] SETTINGS = {
 		{"web-map", """
-			# The web map: this server draws its map, in vanilla colours, for anyone to see in a browser.
-			# Off unless set to true. It covers the same land as the shared map (share-land).
+			# Mapa web (ver el mapa del servidor desde un navegador).
+			# true = el servidor dibuja su mapa y lo publica en una página web.
+			# false = no hay mapa web.
 			""", "false"},
 		{"web-map-port", """
-			# The port of the web map's own web server, at http://<this server>:<port>/. Set it to 0
-			# to only write the map's files to web-map-folder, for a web server of your own to serve.
+			# Puerto del mapa web: se abre en http://<ip del servidor>:<puerto>/
+			# Con 0 no abre ninguna página; solo guarda los archivos en web-map-folder para usarlos con tu propio servidor web.
 			""", Integer.toString(DEFAULT_PORT)},
 		{"web-map-address", """
-			# The address the web map's server listens on: empty for every address, or 127.0.0.1 to
-			# reach it only through a web server of your own on this machine.
+			# Desde dónde se puede entrar al mapa web.
+			# Vacío = desde cualquier sitio. 127.0.0.1 = solo desde esta máquina (para ponerlo detrás de tu propio servidor web).
 			""", ""},
 		{"web-map-folder", """
-			# Where the web map's files go. Empty: diorama-web in the world folder.
+			# Carpeta donde se guardan los archivos del mapa web. Vacío = diorama-web dentro de la carpeta del mundo.
 			""", ""},
 	};
 }

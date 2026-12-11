@@ -162,7 +162,7 @@ public final class MinimapHud implements HudElement {
 	}
 
 	private boolean canDraw(Minecraft mc) {
-		return MapSession.get() != null && mc.player != null && mc.level != null && ServerRules.minimapAllowed();
+		return MapSession.get() != null && mc.player != null && mc.level != null && ServerRules.minimapShown();
 	}
 
 	/**
@@ -181,7 +181,7 @@ public final class MinimapHud implements HudElement {
 		int size = this.fit(wanted, graphics.guiWidth(), graphics.guiHeight(), top, effects, infoHeight);
 		int x = right ? graphics.guiWidth() - size - MARGIN : MARGIN;
 		int y = top ? MARGIN + effects : graphics.guiHeight() - size - MARGIN - infoHeight;
-		int wantedLayer = settings.autoCaves ? session.autoLayer(viewer) : TileKey.SURFACE;
+		int wantedLayer = settings.autoCaves && ServerRules.cavesAllowed() ? session.autoLayer(viewer) : TileKey.SURFACE;
 		int layer = this.layerToShow(session.map(), new MapViewport.View(x, y, size, size, Projection.u(pos.x, pos.z), Projection.v(pos.x, pos.y, pos.z), zoom(session.map(), wantedLayer), wantedLayer));
 		boolean round = settings.minimapShape == Settings.Shape.ROUND;
 		float opacity = settings.opacity();

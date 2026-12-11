@@ -66,18 +66,18 @@ public final class Settings {
 	/** The minimap's size while the enlarge key is held, in percent of {@link #minimapSize}. */
 	public int minimapEnlarged = 200;
 	/** One of {@link #ZOOMS}. Saved as the value, so adding a step doesn't move anyone's zoom. */
-	public double minimapPixelsPerBlock = 2;
+	public double minimapPixelsPerBlock = 1;
 	/** Files from before {@link #minimapPixelsPerBlock} say this instead, a place in the steps as they were. Read once. */
 	private @Nullable Integer minimapZoom;
 	/** How opaque the minimap's map is, in percent. Files from before this setting leave it at 100. */
-	public int minimapOpacity = MAX_OPACITY;
+	public int minimapOpacity = 90;
 	public boolean compass = true;
 	public boolean coordinates = true;
-	public boolean biome = true;
+	public boolean biome = false;
 	public GameTime gameTime = GameTime.OFF;
 	/** Whether the sky view is drawn by day, at night, or as the world's time has it; see {@code NightLook}. */
 	public DayNight dayNight = DayNight.FOLLOW;
-	public boolean autoCaves = true;
+	public boolean autoCaves = false;
 	/** Keep the surface view while only a roof is overhead; see {@link MapSession#autoLayer}. */
 	public boolean preferSurface = true;
 	/**
@@ -86,34 +86,34 @@ public final class Settings {
 	 * Off, a slice sees through rock to every cave below it.
 	 */
 	public boolean legibleCaves = false;
-	public Frame minimapFrame = Frame.CLASSIC;
-	public Shape minimapShape = Shape.SQUARE;
+	public Frame minimapFrame = Frame.NONE;
+	public Shape minimapShape = Shape.ROUND;
 
 	/** Which maps show the radar at all; what it shows is the same on both. */
 	public boolean radarOnMinimap = true;
 	public boolean radarOnMap = true;
 	public boolean radarPlayers = true;
-	public boolean radarHostile = true;
-	public boolean radarNeutral = true;
-	public boolean radarPassive = true;
+	public boolean radarHostile = false;
+	public boolean radarNeutral = false;
+	public boolean radarPassive = false;
 	/** Items lying on the ground, as small dots. */
-	public boolean radarItems = true;
-	public int radarRange = 32;
+	public boolean radarItems = false;
+	public int radarRange = 128;
 	/** How players and mobs are drawn: their pixel-art heads, faces in framed boxes, or plain dots. */
 	public RadarStyle radarStyle = RadarStyle.HEADS;
 	/** Radar heads' size, in percent of the normal size: {@link #MIN_SCALE} to {@link #MAX_SCALE} in steps of {@link #SCALE_STEP}. */
 	public int radarIconScale = 100;
 	/** Outlines mob heads in red, yellow or green by how they treat you; off, they're outlined in black. */
-	public boolean radarTypeOutline = true;
+	public boolean radarTypeOutline = false;
 	public NameTags playerNames = NameTags.FULLSCREEN;
 	/** Index into {@link #ARROW_COLORS}. */
-	public int arrowColor = 0;
+	public int arrowColor = 1;
 
 	public boolean waypointsOnMap = true;
 	public boolean waypointsInWorld = true;
 	public boolean deathMarkers = true;
 	/** A pin on the bed the player last slept in ({@link dev.diorama.waypoint.Waypoints#watchSleep}). */
-	public boolean bedMarkers = true;
+	public boolean bedMarkers = false;
 	/** Pins on the lit portals the map has found ({@link dev.diorama.waypoint.Portals}). */
 	public boolean portalMarkers = false;
 	public WaypointLabels waypointLabels = WaypointLabels.AUTO;
@@ -132,11 +132,11 @@ public final class Settings {
 	public int waypointWorldSize = 60;
 	/** The Waypoints and Settings buttons on the map. A modpack can hide them; their keys still open both. */
 	public boolean mapWaypointsButton = true;
-	public boolean mapSettingsButton = true;
+	public boolean mapSettingsButton = false;
 	/** The Maps button on the map, where each dimension's maps are made and switched. */
-	public boolean mapMapsButton = true;
+	public boolean mapMapsButton = false;
 	/** The square at the bottom left of the map that shows the next dimension's map. */
-	public boolean mapDimensionButton = true;
+	public boolean mapDimensionButton = false;
 	/** Add waypoint and Add temporary waypoint in the map's right-click menu. */
 	public boolean mapAddWaypoints = true;
 	/**
@@ -147,7 +147,7 @@ public final class Settings {
 
 	public boolean outlines = true;
 	public boolean roundedFog = true;
-	public boolean alwaysFogOfWar = false;
+	public boolean alwaysFogOfWar = true;
 	/**
 	 * Singleplayer: fills the map in from the chunks in the world's save, such as an area a
 	 * pre-generation tool made, without walking there. Caves stay unknown until you've been there.
@@ -168,7 +168,7 @@ public final class Settings {
 	public int defaultsMoved = 0;
 	public boolean chunkGrid = false;
 	public boolean slimeChunks = false;
-	public SpawnSpots spawnSpots = SpawnSpots.OFF;
+	public SpawnSpots spawnSpots = SpawnSpots.ALWAYS_DARK;
 	/** Where FTB Chunks' land claims show, when it's installed. */
 	public ClaimsShown claims = ClaimsShown.ALWAYS;
 
@@ -180,7 +180,7 @@ public final class Settings {
 	}
 
 	/** Where the player's drawings show. Notes stay off the minimap, where they'd cover it. */
-	public DrawingsShown drawings = DrawingsShown.ALWAYS;
+	public DrawingsShown drawings = DrawingsShown.OFF;
 
 	/** Where drawings show: nowhere but draw mode, on the fullscreen map, or on the minimap too. */
 	public enum DrawingsShown {

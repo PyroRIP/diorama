@@ -105,12 +105,25 @@ public final class DrawMode {
 	/** Each entry undoes one action: the drawings it added, and the ones it removed with where they were. */
 	private final Deque<List<Change>> undo = new ArrayDeque<>();
 	private @Nullable List<Change> erasedNow;
+	/** Where closed areas go while drawing revealed areas, or null for ordinary drawing. */
+	private @Nullable Consumer<double[]> areaSink;
 
 	private record Change(Drawing drawing, int removedFrom) {
 	}
 
 	public boolean active() {
 		return this.active;
+	}
+
+	/**
+	 * Draws revealed areas for the server ({@code /diorama-area draw}): only the area tool, and each
+	 * closed shape goes to {@code sink}, in map space, instead of becoming a drawing.
+	 */
+	public void startAreas(Consumer<double[]> sink) {
+		this.areaSink = sink;
+		tool = Tool.AREA;
+		this.active = true;
+		this.showWidgets();
 	}
 
 	/**
@@ -178,6 +191,7 @@ public final class DrawMode {
 		this.commitNote();
 		this.cancel();
 		this.active = false;
+		this.areaSink = null;
 		this.paletteOpen = false;
 		this.showWidgets();
 	}
@@ -537,6 +551,12 @@ public final class DrawMode {
 		Drawing.Kind kind = tool == Tool.AREA ? Drawing.Kind.AREA : Drawing.Kind.STROKE;
 		double[] flat = flatten(this.points);
 		this.points.clear();
+		if (this.areaSink != null && tool == Tool.AREA) {
+			if (flat.length >= 6) {
+				this.areaSink.accept(flat);
+			}
+			return;
+		}
 		this.finish(new Drawing(kind, dimension, color, flat, ""));
 	}
 

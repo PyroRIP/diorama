@@ -55,6 +55,16 @@ public final class ShareProtocol {
 	 * dimension and the round. A refresh's tables are taken together once this comes.
 	 */
 	public static final int TABLES_DONE = 4;
+	/** Server to client: the map settings the server locks, as {@link ServerLocks} encodes them. */
+	public static final int LOCKS = 5;
+	/** Server to client: every revealed area, as {@link Areas} encodes them. */
+	public static final int AREAS = 6;
+	/** Server to client: open the map to draw a revealed area ({@code /diorama-area draw}). */
+	public static final int AREA_EDIT = 7;
+	/** Client to server: the dimension, then an area's corners as a count and that many ints. */
+	public static final int AREA_ADD = 8;
+	/** Server to client: open the map on one revealed area of the player's dimension, by its number from 0 ({@code /diorama-area show}). */
+	public static final int AREA_SHOW = 9;
 	/** The most chunks one ask names, so it fits in a message to the server. */
 	public static final int MAX_ASK = 3000;
 	/** The biggest packed chunk sent; one past it is said not to be shared. */

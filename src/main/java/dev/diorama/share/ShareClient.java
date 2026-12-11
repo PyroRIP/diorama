@@ -1,6 +1,8 @@
 package dev.diorama.share;
 
 import dev.diorama.Diorama;
+import dev.diorama.MapScreen;
+import dev.diorama.ServerRules;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -22,7 +24,22 @@ public final class ShareClient {
 		if (data.length == 0) {
 			return;
 		}
-		if (data[0] != ShareProtocol.SETTINGS) {
+		if (data[0] == ShareProtocol.AREAS) {
+			try (java.io.DataInputStream in = new java.io.DataInputStream(new java.io.ByteArrayInputStream(data, 1, data.length - 1))) {
+				ClientAreas.receive(in);
+			} catch (java.io.IOException e) {
+				Diorama.LOGGER.warn("Couldn't read the server's revealed areas", e);
+			}
+		} else if (data[0] == ShareProtocol.AREA_EDIT) {
+			MapScreen.openAreaEditor();
+		} else if (data[0] == ShareProtocol.AREA_SHOW && data.length >= 3) {
+			MapScreen.openAreaPreview(((data[1] & 0xFF) << 8) | (data[2] & 0xFF));
+		} else if (data[0] == ShareProtocol.LOCKS) {
+			ServerLocks locks = ServerLocks.decode(data);
+			if (locks != null) {
+				ServerRules.onLocks(locks);
+			}
+		} else if (data[0] != ShareProtocol.SETTINGS) {
 			try (java.io.DataInputStream in = new java.io.DataInputStream(new java.io.ByteArrayInputStream(data))) {
 				SharedChunks.receive(in.readUnsignedByte(), in);
 			} catch (java.io.IOException | RuntimeException e) {
@@ -46,12 +63,14 @@ public final class ShareClient {
 	/** Whether the server shares its map. */
 	public static boolean sharing() {
 		ShareSettings known = settings;
-		return known != null && known.share();
+		return known != null && known.share() || ClientAreas.any();
 	}
 
 	/** Left the server, or a network moved the player to another of its servers. */
 	public static void onJoinOrLeave() {
 		settings = null;
+		ServerRules.onLocks(ServerLocks.NONE);
+		ClientAreas.clear();
 		SharedChunks.closeCurrent();
 	}
 }

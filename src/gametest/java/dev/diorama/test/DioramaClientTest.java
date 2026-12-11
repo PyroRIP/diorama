@@ -25,6 +25,7 @@ import dev.diorama.waypoint.Waypoint;
 import dev.diorama.waypoint.WaypointEditScreen;
 import dev.diorama.waypoint.WaypointListScreen;
 import dev.diorama.waypoint.WaypointOverlay;
+import dev.diorama.waypoint.WaypointLine;
 import dev.diorama.waypoint.WaypointShare;
 import dev.diorama.waypoint.WaypointStore;
 import dev.diorama.waypoint.WorldProjection;
@@ -3926,7 +3927,7 @@ public class DioramaClientTest implements FabricClientGameTest {
 			*///?}
 				throw new AssertionError("Chat would refuse " + text);
 			}
-			WaypointShare.Shared back = WaypointShare.parse("<Alex> " + text).orElseThrow(() -> new AssertionError("Couldn't read back " + text));
+			WaypointLine.Shared back = WaypointShare.parse("<Alex> " + text).orElseThrow(() -> new AssertionError("Couldn't read back " + text));
 			if (!text.startsWith("xaero-waypoint:Mine^col^ east^min^2-b:")) {
 				throw new AssertionError("Not escaped like Xaero's Minimap: " + text);
 			}
@@ -3935,7 +3936,7 @@ public class DioramaClientTest implements FabricClientGameTest {
 			}
 			// A name cut to the editor's 32 characters never ends in half an emoji.
 			String emoji = "a".repeat(31) + "\uD83D\uDE00";
-			WaypointShare.Shared cut = WaypointShare.parse("xaero-waypoint:" + emoji + ":E:1:64:2:6:false:0:Internal-overworld-waypoints").orElseThrow();
+			WaypointLine.Shared cut = WaypointShare.parse("xaero-waypoint:" + emoji + ":E:1:64:2:6:false:0:Internal-overworld-waypoints").orElseThrow();
 			if (Character.isHighSurrogate(cut.name().charAt(cut.name().length() - 1))) {
 				throw new AssertionError("Cutting the name split a character: " + cut.name());
 			}

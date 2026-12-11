@@ -181,6 +181,7 @@ public final class WaypointStore {
 		for (Waypoint waystone : Waystones.in(dimension)) {
 			out.add(this.withVisibility(waystone));
 		}
+		out.addAll(ExternalWaypoints.in(dimension));
 		return out;
 	}
 
