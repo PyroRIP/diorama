@@ -67,7 +67,7 @@ public final class Claims {
 
 	/** Whether there's anything to read claims from, so settings about them are worth showing. */
 	public static boolean supported() {
-		return FtbChunks.available();
+		return FtbChunks.available() || ExternalClaims.any();
 	}
 
 	/** Where a chunk's claim is kept in its region's array. */
@@ -91,7 +91,11 @@ public final class Claims {
 				teams.put(team, plain);
 			}
 		}
-		Claim claim = plain == null ? null : forceLoaded ? plain.asForceLoaded() : plain;
+		put(dimension, chunkX, chunkZ, plain == null ? null : forceLoaded ? plain.asForceLoaded() : plain);
+	}
+
+	/** Sets a chunk's claim (null for none) and marks its region changed. */
+	private static void put(ResourceKey<Level> dimension, int chunkX, int chunkZ, Claim claim) {
 		Region region = new Region(chunkX >> 5, chunkZ >> 5);
 		Map<Region, Claim[]> regions = known.computeIfAbsent(dimension, d -> new HashMap<>());
 		Claim[] chunks = regions.get(region);
@@ -121,8 +125,11 @@ public final class Claims {
 		if (++ticks % TEAM_CHECK_TICKS == 0) {
 			checkTeams();
 		}
-		boolean shown = mc.level != null && Settings.get().claims != Settings.ClaimsShown.OFF && FtbChunks.available();
+		boolean shown = mc.level != null && Settings.get().claims != Settings.ClaimsShown.OFF && supported();
 		ResourceKey<Level> dimension = shown ? mc.level.dimension() : null;
+		if (dimension != null) {
+			ExternalClaims.apply(dimension.identifier().toString(), (x, z, claim) -> put(dimension, x, z, claim));
+		}
 		Snapshot snapshot = current;
 		if (dimension == null) {
 			if (snapshot != NONE) {
@@ -222,6 +229,7 @@ public final class Claims {
 
 	/** Forgets every claim, on leaving a world or moving to another server: the next one sends its own. */
 	public static void clear() {
+		ExternalClaims.forgetApplied();
 		known.clear();
 		teams.clear();
 		changed.clear();
